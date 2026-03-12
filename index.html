@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>電阻色碼計算器 (4環/5環)</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f4f8;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            padding: 30px 15px;
+            margin: 0;
+        }
+        .container {
+            background-color: #fff;
+            padding: 25px 35px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+            max-width: 650px;
+            width: 100%;
+        }
+        h2 {
+            text-align: center;
+            margin-top: 0;
+            color: #2c3e50;
+        }
+        
+        /* 模式切換 */
+        .mode-switch {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+        .mode-switch label {
+            font-size: 18px;
+            cursor: pointer;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        /* 顯示結果區域 */
+        .result-box {
+            background-color: #e3f2fd;
+            border: 2px solid #90caf9;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .result-value {
+            font-size: 36px;
+            font-weight: bold;
+            color: #1565c0;
+            margin: 0;
+        }
+        .result-tolerance {
+            font-size: 18px;
+            color: #555;
+            margin: 5px 0 0 0;
+        }
+
+        /* 顏色選擇表 */
+        .band-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        .band-row:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        .band-label {
+            width: 100px;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+        .color-palette {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        
+        /* 色塊按鈕設計 */
+        .color-btn {
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            border: 2px solid #ddd;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: transform 0.2s, box-shadow 0.2s;
+            position: relative;
+        }
+        .color-btn:hover {
+            transform: scale(1.15);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            z-index: 2;
+        }
+        /* 被選取的狀態 */
+        .color-btn.selected {
+            border: 3px solid #333;
+            transform: scale(1.15);
+            box-shadow: 0 0 0 2px #fff inset; /* 內圈白線讓深色按鈕也能看清楚外框 */
+        }
+        /* 隱藏無法選擇的色塊 (例如數字環沒有金銀) */
+        .color-btn.disabled {
+            display: none;
+        }
+
+        /* 提示文字 */
+        .color-btn::after {
+            content: attr(data-label);
+            position: absolute;
+            bottom: -22px;
+            font-size: 12px;
+            color: #666;
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+        }
+        .color-btn:hover::after, .color-btn.selected::after {
+            opacity: 1;
+        }
+
+        /* 隱藏第三環 (供4環模式使用) */
+        .hidden {
+            display: none !important;
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>電阻色碼計算器</h2>
+
+    <div class="mode-switch">
+        <label><input type="radio" name="resistorMode" value="4" checked onchange="toggleMode()"> 4環電阻</label>
+        <label><input type="radio" name="resistorMode" value="5" onchange="toggleMode()"> 5環電阻</label>
+    </div>
+
+    <div class="result-box">
+        <p class="result-value" id="resValue">1 kΩ</p>
+        <p class="result-tolerance" id="resTol">誤差: ±5%</p>
+    </div>
+
+    <div id="color-tables"></div>
+</div>
+
+<script>
+    // 定義所有顏色與其對應的數值
+    const colors = [
+        { id: 'black', hex: '#212121', label: '黑', digit: 0, multiplier: 1, tol: null },
+        { id: 'brown', hex: '#795548', label: '棕', digit: 1, multiplier: 10, tol: '±1%' },
+        { id: 'red', hex: '#F44336', label: '紅', digit: 2, multiplier: 100, tol: '±2%' },
+        { id: 'orange', hex: '#FF9800', label: '橙', digit: 3, multiplier: 1000, tol: null },
+        { id: 'yellow', hex: '#FFEB3B', label: '黃', digit: 4, multiplier: 10000, tol: null },
+        { id: 'green', hex: '#4CAF50', label: '綠', digit: 5, multiplier: 100000, tol: '±0.5%' },
+        { id: 'blue', hex: '#2196F3', label: '藍', digit: 6, multiplier: 1000000, tol: '±0.25%' },
+        { id: 'violet', hex: '#9C27B0', label: '紫', digit: 7, multiplier: 10000000, tol: '±0.1%' },
+        { id: 'gray', hex: '#9E9E9E', label: '灰', digit: 8, multiplier: 100000000, tol: '±0.05%' },
+        { id: 'white', hex: '#FFFFFF', label: '白', digit: 9, multiplier: 1000000000, tol: null },
+        { id: 'gold', hex: '#FFD700', label: '金', digit: null, multiplier: 0.1, tol: '±5%' },
+        { id: 'silver', hex: '#C0C0C0', label: '銀', digit: null, multiplier: 0.01, tol: '±10%' }
+    ];
+
+    // 目前選取的狀態
+    let currentMode = 4;
+    let selections = {
+        band1: 'brown',
+        band2: 'black',
+        band3: 'black', // 僅5環使用
+        bandMultiplier: 'red',
+        bandTolerance: 'gold'
+    };
+
+    // 環的定義設定
+    const bandsConfig = [
+        { key: 'band1', label: '第一環<br><small>(十/百位)</small>', type: 'digit' },
+        { key: 'band2', label: '第二環<br><small>(個/十位)</small>', type: 'digit' },
+        { key: 'band3', label: '第三環<br><small>(個位數)</small>', type: 'digit', isOptional: true },
+        { key: 'bandMultiplier', label: '倍數環<br><small>(乘數)</small>', type: 'multiplier' },
+        { key: 'bandTolerance', label: '誤差環<br><small>(容差)</small>', type: 'tolerance' }
+    ];
+
+    // 初始化介面
+    function initUI() {
+        const tableContainer = document.getElementById('color-tables');
+        tableContainer.innerHTML = '';
+
+        bandsConfig.forEach(band => {
+            const row = document.createElement('div');
+            row.className = `band-row ${band.isOptional ? 'optional-band' : ''}`;
+            row.id = `row-${band.key}`;
+            
+            const label = document.createElement('div');
+            label.className = 'band-label';
+            label.innerHTML = band.label;
+            
+            const palette = document.createElement('div');
+            palette.className = 'color-palette';
+
+            // 產生色塊
+            colors.forEach(color => {
+                // 判斷該顏色在目前環節是否有效 (例如：金銀不能當數字)
+                let isValid = false;
+                if (band.type === 'digit' && color.digit !== null) isValid = true;
+                if (band.type === 'multiplier' && color.multiplier !== null) isValid = true;
+                if (band.type === 'tolerance' && color.tol !== null) isValid = true;
+
+                const btn = document.createElement('div');
+                btn.className = `color-btn ${isValid ? '' : 'disabled'}`;
+                btn.style.backgroundColor = color.hex;
+                btn.setAttribute('data-label', color.label);
+                
+                // 設定選取狀態
+                if (selections[band.key] === color.id) {
+                    btn.classList.add('selected');
+                }
+
+                btn.onclick = () => selectColor(band.key, color.id, palette);
+                palette.appendChild(btn);
+            });
+
+            row.appendChild(label);
+            row.appendChild(palette);
+            tableContainer.appendChild(row);
+        });
+
+        toggleMode(); // 確保模式正確顯示
+    }
+
+    // 處理點擊顏色
+    function selectColor(bandKey, colorId, paletteElement) {
+        // 更新狀態
+        selections[bandKey] = colorId;
+        
+        // 更新視覺UI (移除舊的 selected，加上新的)
+        const buttons = paletteElement.querySelectorAll('.color-btn');
+        buttons.forEach(btn => btn.classList.remove('selected'));
+        
+        // 找尋剛點擊的按鈕並加上 selected
+        const colorIndex = colors.findIndex(c => c.id === colorId);
+        buttons[colorIndex].classList.add('selected');
+
+        calculate();
+    }
+
+    // 處理模式切換 (4環 / 5環)
+    function toggleMode() {
+        const radios = document.getElementsByName('resistorMode');
+        for (let radio of radios) {
+            if (radio.checked) currentMode = parseInt(radio.value);
+        }
+
+        const band3Row = document.getElementById('row-band3');
+        if (currentMode === 4) {
+            band3Row.classList.add('hidden');
+        } else {
+            band3Row.classList.remove('hidden');
+        }
+
+        calculate();
+    }
+
+    // 格式化電阻數值 (轉換為 kΩ, MΩ 等)
+    function formatResistance(ohms) {
+        if (ohms >= 1000000) {
+            return (ohms / 1000000).toLocaleString('en-US') + ' MΩ';
+        } else if (ohms >= 1000) {
+            return (ohms / 1000).toLocaleString('en-US') + ' kΩ';
+        } else {
+            return Number(ohms.toPrecision(10)).toString() + ' Ω';
+        }
+    }
+
+    // 計算電阻總值
+    function calculate() {
+        // 取得對應顏色的物件
+        const c1 = colors.find(c => c.id === selections.band1);
+        const c2 = colors.find(c => c.id === selections.band2);
+        const c3 = colors.find(c => c.id === selections.band3);
+        const cMult = colors.find(c => c.id === selections.bandMultiplier);
+        const cTol = colors.find(c => c.id === selections.bandTolerance);
+
+        let baseValue = 0;
+        let resistance = 0;
+
+        if (currentMode === 4) {
+            // 4環: (環1*10 + 環2) * 倍數
+            baseValue = (c1.digit * 10) + c2.digit;
+        } else {
+            // 5環: (環1*100 + 環2*10 + 環3) * 倍數
+            baseValue = (c1.digit * 100) + (c2.digit * 10) + c3.digit;
+        }
+
+        resistance = baseValue * cMult.multiplier;
+
+        // 顯示結果
+        document.getElementById('resValue').innerText = formatResistance(resistance);
+        document.getElementById('resTol').innerText = '誤差: ' + cTol.tol;
+    }
+
+    // 執行初始化
+    initUI();
+</script>
+
+</body>
+</html>
